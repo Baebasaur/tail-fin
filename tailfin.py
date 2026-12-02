@@ -7,7 +7,7 @@ import urllib.parse
 import urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 from zoneinfo import ZoneInfo
 
 from phrases import flaw_phrase, attack_line, device_type
@@ -47,6 +47,8 @@ LEFT = 24
 TAG_X = 98
 TEXT_X = 164
 MAX_TEXT = 74
+COMMAND_SPEED = 0.07
+OUTPUT_SPEED = 0.006
 FONT = "Consolas,ui-monospace,SFMono-Regular,Menlo,monospace"
 
 GROUPS = {
@@ -329,6 +331,26 @@ def prompt(command=True):
     return line + f'<tspan class="c" fill="{CURSOR}"> ▌</tspan>'
 
 
+def typed(content, start, speed, slow_color=None):
+    out = ""
+    clock = start
+    slow = False
+    for part in re.split(r"(<[^>]+>)", content):
+        if part.startswith("<"):
+            if slow_color and part.startswith("<tspan"):
+                slow = slow_color in part
+            out += part
+            continue
+        for char in unescape(part):
+            if char == " ":
+                out += " "
+            else:
+                out += f'<tspan class="t" style="animation-delay:{clock:.3f}s">{escape(char)}</tspan>'
+            if slow or not slow_color:
+                clock += COMMAND_SPEED if slow else speed
+    return out, clock
+
+
 def window_buttons():
     pixels = []
     pixels.append(f'<rect x="755" y="25" width="12" height="4" fill="{ALERT}"/>')
@@ -373,10 +395,19 @@ def render(updated, stats, entries):
 
     body = []
     y = FIRST - ROW
+    clock = 0.4
     for number, (content, gap) in enumerate(rows):
         y += ROW + (GAP if gap else 0)
         content = content.replace("<text ", f'<text y="{y}" ')
-        body.append(f'<g class="l" style="animation-delay:{0.25 + number * 0.12:.2f}s">{content}</g>')
+        if number == 0:
+            content, clock = typed(content, clock, 0, YELLOW)
+            clock += 0.5
+        elif number == len(rows) - 1:
+            content = f'<g class="l" style="animation-delay:{clock + 0.2:.3f}s">{content}</g>'
+        else:
+            content, clock = typed(content, clock, OUTPUT_SPEED)
+            clock += 0.04
+        body.append(content)
     height = y + 37
 
     with open(os.path.join(HERE, "assets", "title.svg")) as file:
@@ -386,8 +417,10 @@ def render(updated, stats, entries):
 
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" width="{WIDTH}" height="{height}" role="img" aria-label="~/tail -fin: threat activity from the past 24 hours">
 <style>
-.l{{opacity:0;animation:in .35s ease-out forwards}}
-@keyframes in{{from{{opacity:0;transform:translateY(4px)}}to{{opacity:1;transform:none}}}}
+.t{{fill-opacity:0;animation:on .01s forwards}}
+@keyframes on{{to{{fill-opacity:1}}}}
+.l{{opacity:0;animation:in .01s forwards}}
+@keyframes in{{to{{opacity:1}}}}
 .c{{animation:blink 1.1s steps(1) infinite}}
 @keyframes blink{{50%{{fill-opacity:0}}}}
 text{{font-family:{FONT};font-size:14px;white-space:pre}}
